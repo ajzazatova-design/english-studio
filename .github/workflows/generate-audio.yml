@@ -6,27 +6,78 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: english-studio-audio
+  cancel-in-progress: false
+
 jobs:
   generate-audio:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Generate test audio
+      - uses: actions/checkout@v4
+
+      - name: Generate audio
         env:
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
         run: |
-          mkdir -p audio
-          curl --fail-with-body --silent --show-error \
-            -X POST \
-            "https://api.elevenlabs.io/v1/text-to-speech/cgSgspJ2msm6clMCkdW9" \
-            -H "xi-api-key: $ELEVENLABS_API_KEY" \
-            -H "Content-Type: application/json" \
-            -H "Accept: audio/mpeg" \
-            -d '{"text":"Hello, I am Ben. I am twenty-two. I am from Bristol. I am a new student. My teacher is Anna.","model_id":"eleven_multilingual_v2"}' \
-            -o audio/test.mp3
+          python - <<'PY'
+          import csv
+          import json
+          import os
+          import urllib.request
+          from pathlib import Path
 
-      - name: Save audio
+          budget = 8500
+          used = 0
+          voice = "cgSgspJ2msm6clMCkdW9"
+
+          with open("english_studio_audio_scripts.csv",
+                    encoding="utf-8-sig") as f:
+              rows = list(csv.DictReader(f))
+
+          for row in rows:
+              if row["level"] != "A1":
+                  continue
+
+              path = Path(row["filename"])
+              if path.exists():
+                  continue
+
+              text = row["text"]
+              cost = len(text)
+
+              if used + cost > budget:
+                  break
+
+              path.parent.mkdir(parents=True, exist_ok=True)
+
+              payload = json.dumps({
+                  "text": text,
+                  "model_id": "eleven_flash_v2_5"
+              }).encode("utf-8")
+
+              request = urllib.request.Request(
+                  f"https://api.elevenlabs.io/v1/text-to-speech/{voice}",
+                  data=payload,
+                  headers={
+                      "xi-api-key": os.environ["ELEVENLABS_API_KEY"],
+                      "Content-Type": "application/json",
+                      "Accept": "audio/mpeg"
+                  },
+                  method="POST"
+              )
+
+              with urllib.request.urlopen(request, timeout=120) as response:
+                  path.write_bytes(response.read())
+
+              used += cost
+              print(f"Created: {path}; characters: {used}")
+
+          PY
+
+      - name: Save audio files
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: english-studio-test-audio
-          path: audio/test.mp3
+          name: english-studio-audio-A1
+          path: audio/
