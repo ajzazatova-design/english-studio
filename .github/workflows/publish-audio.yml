@@ -1,0 +1,45 @@
+name: Publish English Studio Audio
+
+on:
+workflow_dispatch:
+
+permissions:
+contents: write
+actions: read
+
+jobs:
+publish:
+runs-on: ubuntu-latest
+
+steps:
+  - uses: actions/checkout@v4
+
+  - name: Find generated audio
+    env:
+      GH_TOKEN: ${{ github.token }}
+    run: |
+      RUN_ID=$(gh run list \
+        --workflow generate-audio.yml \
+        --status success \
+        --json databaseId,number \
+        --jq '.[] | select(.number == 3) | .databaseId')
+
+      test -n "$RUN_ID"
+
+      gh run download "$RUN_ID" \
+        --name english-studio-audio-A1 \
+        --dir audio
+
+  - name: Save audio to repository
+    run: |
+      find audio -name '*.mp3'
+      test -n "$(find audio -name '*.mp3' -print -quit)"
+      git config user.name "github-actions[bot]"
+      git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      git add audio/
+      if git diff --cached --quiet; then
+        echo "Audio already saved"
+      else
+        git commit -m "Add English Studio A1 audio"
+        git push
+      fi
